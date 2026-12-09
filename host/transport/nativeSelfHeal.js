@@ -2,6 +2,7 @@
 // fork blocks install scripts by default). Tries the package's own prebuild-install
 // at runtime — a spawned process, not an npm script, so script-blocking does not apply.
 import { spawnSync } from "child_process";
+import { existsSync } from "fs";
 import { createRequire } from "module";
 import path from "path";
 import os from "os";
@@ -39,9 +40,11 @@ function _isMissingBinary(err) {
   return /\.node'|Cannot find module.*\.node|MODULE_NOT_FOUND/i.test(err.message || "");
 }
 
+// Not require.resolve("<pkg>/package.json"): an "exports" map without it (node-datachannel) throws.
 function _pkgDir(moduleName) {
-  const pkgJson = require.resolve(`${moduleName}/package.json`);
-  return path.dirname(pkgJson);
+  const dir = require.resolve.paths(moduleName).map((p) => path.join(p, moduleName)).find((d) => existsSync(path.join(d, "package.json")));
+  if (!dir) throw new Error(`${moduleName} not installed`);
+  return dir;
 }
 
 function _heal(moduleName) {
