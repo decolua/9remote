@@ -8,7 +8,7 @@
 // `active` = enabled && engine available; render mic buttons on that, not `supported`.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useVoiceStore } from "@/shared/stores/voiceStore";
-import { transcribeBlob, pickRecorder } from "@/shared/lib/voiceStt";
+import { transcribeBlob, pickRecorder, getMicStream } from "@/shared/lib/voiceStt";
 
 // Map app 2-letter locales to BCP-47 speech tags (best-effort; bare code works too).
 export const SPEECH_LANG = {
@@ -149,7 +149,7 @@ export function useVoiceInput({
     setTranscribing(false);
     let gum = null;
     try {
-      gum = navigator.mediaDevices.getUserMedia({ audio: true });
+      gum = getMicStream();
       const stream = await withTimeout(gum, GUM_TIMEOUT_MS, "mic-timeout");
       const rec = pickRecorder(stream);
       const chunks = [];

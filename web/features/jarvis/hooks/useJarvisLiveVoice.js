@@ -7,6 +7,7 @@
 // untouched — this is the parallel live surface.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { JARVIS_LIVE_MODEL, JARVIS_LIVE_SYSTEM_PROMPT, liveToolDeclarations } from "@/shared/lib/jarvisConstants";
+import { getMicStream } from "@/shared/lib/voiceStt";
 
 const IN_RATE = 16000;   // mic chunks the Live API expects
 const OUT_RATE = 24000;  // audio the model streams back
@@ -132,7 +133,7 @@ export function useJarvisLiveVoice({ busRef, apiKey, voice, model }) {
         push("tool", `no coordinator tools (${manifestRes?.error || "empty manifest"}) — voice only; restart the agent to get tools`);
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await getMicStream();
       const inCtx = new AudioContext({ sampleRate: IN_RATE });
       await inCtx.resume?.().catch?.(() => {});
       const src = inCtx.createMediaStreamSource(stream);
