@@ -75,10 +75,27 @@ export function pickRecorder(stream) {
   const mimeType = RECORDER_MIME_CANDIDATES.find((m) => MediaRecorder.isTypeSupported?.(m));
   return mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
 }
+// Default {audio:true} negotiates processed capture (echo cancellation etc.
+// on the VOICE_COMMUNICATION source). Some OEM WebViews reject opening that
+// path with NotReadableError while Chrome accepts it — retry with processing
+// off, which forces the plain MIC source. Permission-class failures pass through.
+const MIC_CONSTRAINT_ATTEMPTS = [
+  { audio: true },
+  { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } },
+];
+export async function getMicStream() {
+  for (const [i, constraints] of MIC_CONSTRAINT_ATTEMPTS.entries()) {
+    try { return await navigator.mediaDevices.getUserMedia(constraints); }
+    catch (err) {
+      if (i === MIC_CONSTRAINT_ATTEMPTS.length - 1) throw err;
+      if (err?.name === "NotAllowedError" || err?.name === "SecurityError") throw err;
+    }
+  }
+}
 
 // Fixed-length clip for the test button; dictation manages its own recorder.
 export async function recordClip(ms = RECORD_MS) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const stream = await getMicStream();
   const rec = pickRecorder(stream);
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
