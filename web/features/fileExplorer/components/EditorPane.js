@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { Save, Eye, FileCode, Globe } from "@/shared/components/ui/Icon";
 import { vibrate } from "@/shared/utils/vibration";
 import { useI18n } from "@/shared/i18n";
@@ -78,7 +78,7 @@ export default function EditorPane({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHtmlPreview, previewSeq, fileBus, filePath]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange?.(filePath, editable && doc.dirty);
   }, [filePath, editable, doc.dirty, onDirtyChange]);
 
@@ -87,11 +87,10 @@ export default function EditorPane({
   useEffect(() => {
     if (!editable) return;
     onRegisterSaver?.(filePath, doc.save);
-    return () => {
-      onRegisterSaver?.(filePath, null);
-      onDirtyChange?.(filePath, false);
-    };
-  }, [filePath, editable, doc.save, onRegisterSaver, onDirtyChange]);
+    return () => onRegisterSaver?.(filePath, null);
+  }, [filePath, editable, doc.save, onRegisterSaver]);
+
+  useLayoutEffect(() => () => onDirtyChange?.(filePath, false), [filePath, onDirtyChange]);
 
   // Cmd/Ctrl+S while the editor surface itself does not have focus.
   useEffect(() => {

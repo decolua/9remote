@@ -86,6 +86,16 @@ export default function FileWorkspaceDesktop({
   // Tabs state - lifted here so ActivityBar/Sidebar/Editor share
   const [openedFiles, setOpenedFiles] = useState(initialOpenedFiles || []);
   const [activeFile, setActiveFile] = useState(initialActiveFile || initialOpenedFiles?.[0] || null);
+  const [dirtyFiles, setDirtyFiles] = useState(() => new Set());
+  const closeActionsRef = useRef(null);
+  const handleDirtyChange = useCallback((path, isDirty) => {
+    setDirtyFiles((prev) => {
+      if (prev.has(path) === isDirty) return prev;
+      const next = new Set(prev);
+      if (isDirty) next.add(path); else next.delete(path);
+      return next;
+    });
+  }, []);
 
   // Editor state for status bar
   const [editorState, setEditorState] = useState({ line: 1, column: 1, language: "", encoding: "UTF-8" });
@@ -103,13 +113,19 @@ export default function FileWorkspaceDesktop({
 
   // Open file (from explorer/search/quick-open)
   const handleOpenFile = useCallback((filePath, opts = {}) => {
-    // Newest at head (LRU); cap at MAX_OPEN_TABS, evicting oldest from the tail
-    setOpenedFiles(prev => [filePath, ...prev.filter(p => p !== filePath)].slice(0, MAX_OPEN_TABS));
+    // The tab limit is soft when all older tabs hold unsaved edits.
+    setOpenedFiles(prev => {
+      const next = [filePath, ...prev.filter(p => p !== filePath)];
+      for (let i = next.length - 1; i > 0 && next.length > MAX_OPEN_TABS; i--) {
+        if (!dirtyFiles.has(next[i])) next.splice(i, 1);
+      }
+      return next;
+    });
     setActiveFile(filePath);
     if (opts.line) setEditorState(s => ({ ...s, jumpLine: opts.line, jumpColumn: opts.column }));
     // Bumped seq, not a boolean: reopening an already-open tab must re-trigger preview.
     if (opts.preview) setPreviewRequest(r => ({ path: filePath, seq: r.seq + 1 }));
-  }, []);
+  }, [dirtyFiles]);
 
   // Expose openFile via ref so the parent layout can route GitPanel/explorer clicks
   // into the workspace tabs without pushing a new editor view onto the stack.
@@ -152,7 +168,7 @@ export default function FileWorkspaceDesktop({
         window.dispatchEvent(new CustomEvent("fileExplorer:save"));
       }
     },
-    onCloseTab: () => activeFile && handleCloseFile(activeFile),
+    onCloseTab: () => activeFile && closeActionsRef.current?.close(activeFile),
     onCommandPalette: () => { setPaletteMode("commands"); setPaletteOpen(true); },
     onQuickOpen: () => { setPaletteMode("files"); setPaletteOpen(true); }
   });
@@ -201,7 +217,10 @@ export default function FileWorkspaceDesktop({
               fileBus={fileBus}
               openedFiles={openedFiles}
               activeFile={activeFile}
+              dirtyFiles={dirtyFiles}
+              onDirtyChange={handleDirtyChange}
               onActivateFile={setActiveFile}
+              closeActionsRef={closeActionsRef}
               onCloseFile={handleCloseFile}
               onCloseOthers={handleCloseOthers}
               onCloseAll={handleCloseAll}
@@ -251,7 +270,7 @@ export default function FileWorkspaceDesktop({
             setPaletteOpen(false);
             if (actionId === "toggleSidebar") setSidebarVisible(v => !v);
             else if (actionId === "togglePanel") setBottomVisible(v => !v);
-            else if (actionId === "closeAll") handleCloseAll();
+            else if (actionId === "closeAll") closeActionsRef.current?.closeAll();
             else if (actionId === "switchWorkspace") onSwitchWorkspace?.();
             else if (actionId === "openExplorer") { setActivePanel(ACTIVITY_PANELS.explorer); setSidebarVisible(true); }
             else if (actionId === "openSearch") { setActivePanel(ACTIVITY_PANELS.search); setSidebarVisible(true); }
