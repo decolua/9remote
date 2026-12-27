@@ -23,7 +23,7 @@ import { useFileDocument } from "../hooks/useFileDocument.js";
  */
 export default function EditorPane({
   filePath, workspace, fileBus, isActive,
-  onCursorChange, onDirtyChange, onRegisterSaver, onOpenFile, previewSeq = 0
+  onCursorChange, onDirtyChange, onRegisterSaver, onOpenFile, previewSeq = 0, anchor
 }) {
   const { t } = useI18n();
   const editable = !isDiffPath(filePath) && !isPreviewable(filePath);
@@ -205,7 +205,7 @@ export default function EditorPane({
         {doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted text-sm">{t("common.loading")}</div>
         ) : showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview kind={previewKind} filePath={filePath} fileBus={fileBus} content={doc.content} reloadKey={saveSeq} />
+          <TextPreview anchor={anchor} previewSeq={previewSeq} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={onOpenFile} content={doc.content} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}

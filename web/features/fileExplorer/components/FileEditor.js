@@ -19,7 +19,7 @@ import EditorKeyBar from "./EditorKeyBar.js";
 // Mobile full-screen editor. The editing itself is CodeEditor + useFileDocument, the same
 // pair the desktop tabs and the terminal panel use; what is special here is the chrome —
 // a key bar, because a phone keyboard has no Esc, Tab or arrows.
-export default function FileEditor({ filePath, fileBus, onBack, line, column, workspace, diffStatus, preview = false }) {
+export default function FileEditor({ filePath, fileBus, onBack, onOpenFile, line, column, workspace, diffStatus, preview = false, anchor }) {
   const { t } = useI18n();
   const previewOnly = isPreviewable(filePath);
   // Opened from a git entry — this overlay exists to show the diff, not the file.
@@ -237,7 +237,7 @@ export default function FileEditor({ filePath, fileBus, onBack, line, column, wo
         ) : doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted">{t("common.loading")}</div>
         ) : showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview kind={previewKind} filePath={filePath} fileBus={fileBus} content={doc.content} reloadKey={saveSeq} />
+          <TextPreview anchor={anchor} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={(path, opts) => guard.guard(() => onOpenFile(path, opts))} content={doc.content} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}

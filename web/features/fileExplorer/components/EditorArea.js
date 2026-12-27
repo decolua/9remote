@@ -130,6 +130,7 @@ export default function EditorArea({
               onRegisterSaver={registerSaver}
               onOpenFile={onOpenFile}
               previewSeq={previewRequest?.path === path ? previewRequest.seq : 0}
+              anchor={previewRequest?.path === path ? previewRequest.anchor : undefined}
             />
           </div>
         ))}

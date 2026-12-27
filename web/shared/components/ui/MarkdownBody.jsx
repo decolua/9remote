@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkFrontmatter from "remark-frontmatter";
@@ -24,6 +24,54 @@ const tag = (Tag, baseClass) =>
     );
   };
 
+export function scrollToAnchor(container, hash) {
+  if (!container) return;
+  let id;
+  try {
+    id = decodeURIComponent(hash.slice(1));
+  } catch {
+    return;
+  }
+  const seen = new Set();
+  for (const element of container.querySelectorAll("[id], h1, h2, h3, h4, h5, h6")) {
+    if (element.id && element.id === id) return element.scrollIntoView();
+    if (!/^H[1-6]$/.test(element.tagName)) continue;
+    const base = element.textContent.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "").replaceAll(" ", "-");
+    let slug = base;
+    let n = 0;
+    while (seen.has(slug)) slug = `${base}-${++n}`;
+    seen.add(slug);
+    if (slug === id) return element.scrollIntoView();
+  }
+}
+
+function MarkdownLink({ children, className, href, node: _node, resolveLink, ...props }) {
+  const external = /^(https?:\/\/|mailto:)/i.test(href);
+  const anchor = href?.startsWith("#");
+  const openFile = !external && !anchor && resolveLink?.(href);
+  if (!external && !anchor && !openFile) return <span>{children}</span>;
+  // wrap-anywhere shrinks min-content so long URLs cannot widen the column.
+  const linkClass = `text-brand-500 hover:underline wrap-anywhere${className ? ` ${className}` : ""}`;
+  // A workspace file is an editor action, not a URL the browser can navigate to.
+  if (openFile) return <button type="button" className={`${linkClass} text-left`} title={props.title} onClick={openFile}>{children}</button>;
+  return (
+    <a
+      className={linkClass}
+      href={href}
+      target={external ? "_blank" : undefined}
+      rel="noopener noreferrer"
+      onClick={(event) => {
+        if (external) return openExternal(event, href);
+        event.preventDefault();
+        scrollToAnchor(event.currentTarget.closest("[data-markdown]"), href);
+      }}
+      {...props}
+    >
+      {children}
+    </a>
+  );
+}
+
 export const MARKDOWN_COMPONENTS = {
   h1: tag("h1", "text-xl sm:text-2xl font-bold border-b border-border-subtle pb-2 mt-5 mb-3 text-text first:mt-0"),
   h2: tag("h2", "text-lg sm:text-xl font-bold border-b border-border-subtle pb-1.5 mt-4 mb-2.5 text-text first:mt-0"),
@@ -44,19 +92,7 @@ export const MARKDOWN_COMPONENTS = {
     // eslint-disable-next-line @next/next/no-img-element
     <img className="max-w-full h-auto rounded my-2" alt={alt} {...props} />
   ),
-  a: ({ children, className, href, node: _node, ...props }) => (
-    <a
-      // wrap-anywhere, not break-words: only `anywhere` shrinks min-content, so a long
-      // URL no longer widens the whole column (break-word still lets it overflow).
-      className={`text-brand-500 hover:underline wrap-anywhere${className ? ` ${className}` : ""}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(e) => openExternal(e, href)}
-      {...props}
-    >
-      {children}
-    </a>
-  ),
+  a: MarkdownLink,
   // w-max sizes columns to their content so cells don't wrap word-by-word; min-w-full
   // keeps a small table full width, and the wrapper scrolls when the table is wider.
   table: ({ children, node: _node, ...props }) => (
@@ -145,18 +181,25 @@ const FRONTMATTER_OPTIONS = {
 
 // Memoized on the text: parsing is O(content), and a streaming reply re-renders its
 // parent per token — without this the whole message is re-parsed every token, which is
-// O(content²) over one answer. `components` still arrives as a fresh object each render,
-// so it is deliberately not compared.
-const MarkdownBody = memo(function MarkdownBody({ content, components, frontmatter }) {
+// O(content²) over one answer. File previews also depend on the current link handler.
+const MarkdownBody = memo(function MarkdownBody({ content, components, resolveLink, anchor, previewSeq, frontmatter }) {
+  const rootRef = useRef(null);
+  useEffect(() => {
+    if (anchor) scrollToAnchor(rootRef.current, anchor);
+  }, [anchor, previewSeq]);
+  const tags = { ...MARKDOWN_COMPONENTS, ...components };
+  if (resolveLink) tags.a = (props) => <MarkdownLink {...props} resolveLink={resolveLink} />;
   return (
-    <Markdown
-      remarkPlugins={frontmatter ? [remarkGfm, remarkFrontmatter] : [remarkGfm]}
-      remarkRehypeOptions={frontmatter ? FRONTMATTER_OPTIONS : undefined}
-      components={components ? { ...MARKDOWN_COMPONENTS, ...components } : MARKDOWN_COMPONENTS}
-    >
-      {content}
-    </Markdown>
+    <div ref={rootRef} data-markdown="" className="contents">
+      <Markdown
+        remarkPlugins={frontmatter ? [remarkGfm, remarkFrontmatter] : [remarkGfm]}
+        remarkRehypeOptions={frontmatter ? FRONTMATTER_OPTIONS : undefined}
+        components={tags}
+      >
+        {content}
+      </Markdown>
+    </div>
   );
-}, (prev, next) => prev.content === next.content && prev.frontmatter === next.frontmatter);
+});
 
 export default MarkdownBody;

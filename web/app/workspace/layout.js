@@ -622,7 +622,8 @@ export default function WorkspaceLayout({ children }) {
         artifactTitle: st.artifactTitle,
         artifactSessionId: st.artifactSessionId,
         line: st.editorJump?.line,
-        column: st.editorJump?.column
+        column: st.editorJump?.column,
+        anchor: st.editorJump?.anchor
       });
     } else {
       editorByWsRef.current.delete(prevWs);
@@ -659,7 +660,7 @@ export default function WorkspaceLayout({ children }) {
       });
       return;
     }
-    setMobileEditor({ path, workspace: workspaces.find(w => w.id === activeWorkspaceId)?.path, preview: !!opts.preview, artifactSessionId: opts.artifactSessionId || null });
+    setMobileEditor({ path, workspace: workspaces.find(w => w.id === activeWorkspaceId)?.path, preview: !!opts.preview, anchor: opts.anchor, artifactSessionId: opts.artifactSessionId || null });
   }, [workspaces, activeWorkspaceId, setMobileEditor]);
 
   // Open one artifact from a terminal's stack — the pane's button and an incoming
@@ -1355,12 +1356,14 @@ export default function WorkspaceLayout({ children }) {
               column={mobileEditor.column}
               diffStatus={mobileEditor.diffStatus}
               preview={mobileEditor.preview}
+              anchor={mobileEditor.anchor}
               fileBus={fileBus}
               onBack={() => {
                 if (mobileEditor.artifactSessionId) removeArtifact(mobileEditor.artifactSessionId, mobileEditor.path);
                 setMobileEditor(null);
               }}
               workspace={mobileEditor.workspace || currentView.workspace}
+              onOpenFile={(path, opts) => setMobileEditor({ path, workspace: mobileEditor.workspace || currentView.workspace, preview: opts.preview, anchor: opts.anchor })}
             />
           </div>
         )}

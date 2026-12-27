@@ -124,7 +124,7 @@ export default function FileWorkspaceDesktop({
     setActiveFile(filePath);
     if (opts.line) setEditorState(s => ({ ...s, jumpLine: opts.line, jumpColumn: opts.column }));
     // Bumped seq, not a boolean: reopening an already-open tab must re-trigger preview.
-    if (opts.preview) setPreviewRequest(r => ({ path: filePath, seq: r.seq + 1 }));
+    if (opts.preview) setPreviewRequest(r => ({ path: filePath, seq: r.seq + 1, anchor: opts.anchor }));
   }, [dirtyFiles]);
 
   // Expose openFile via ref so the parent layout can route GitPanel/explorer clicks
