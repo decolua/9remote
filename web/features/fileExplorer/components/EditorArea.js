@@ -12,7 +12,10 @@ export default function EditorArea({
   fileBus,
   openedFiles,
   activeFile,
+  dirtyFiles,
+  onDirtyChange,
   onActivateFile,
+  closeActionsRef,
   onCloseFile,
   onCloseOthers,
   onCloseAll,
@@ -20,7 +23,6 @@ export default function EditorArea({
   onEditorStateChange,
   previewRequest
 }) {
-  const [dirtyFiles, setDirtyFiles] = useState(() => new Set());
   // Path awaiting an answer about its unsaved edits. Held here rather than in the pane:
   // the tab strip is what initiates a close, and this is where the dirty set lives.
   const [confirming, setConfirming] = useState(null);
@@ -41,15 +43,6 @@ export default function EditorArea({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirtyFiles.size]);
 
-  const handleDirtyChange = useCallback((path, isDirty) => {
-    setDirtyFiles((prev) => {
-      if (prev.has(path) === isDirty) return prev;
-      const next = new Set(prev);
-      if (isDirty) next.add(path); else next.delete(path);
-      return next;
-    });
-  }, []);
-
   const registerSaver = useCallback((path, save) => {
     if (save) saversRef.current.set(path, save);
     else saversRef.current.delete(path);
@@ -67,7 +60,7 @@ export default function EditorArea({
     const doomed = openedFiles.filter((p) => p !== keepPath && dirtyFiles.has(p));
     for (const path of doomed) {
       const ok = await saversRef.current.get(path)?.();
-      if (ok === false) return;
+      if (!ok) return;
     }
     if (keepPath) onCloseOthers?.(keepPath);
     else onCloseAll?.();
@@ -78,7 +71,7 @@ export default function EditorArea({
     const ok = await saversRef.current.get(path)?.();
     // A failed write keeps the dialog open — closing now would discard the very edits
     // the save was meant to keep.
-    if (ok === false) return;
+    if (!ok) return;
     setConfirming(null);
     onCloseFile?.(path);
   }, [confirming, onCloseFile]);
@@ -88,6 +81,12 @@ export default function EditorArea({
     setConfirming(null);
     onCloseFile?.(path);
   }, [confirming, onCloseFile]);
+
+  useEffect(() => {
+    if (!closeActionsRef) return;
+    closeActionsRef.current = { close: requestClose, closeAll: () => closeMany(null) };
+    return () => { closeActionsRef.current = null; };
+  }, [closeActionsRef, requestClose, closeMany]);
 
   if (!activeFile) {
     return (
@@ -127,10 +126,11 @@ export default function EditorArea({
               fileBus={fileBus}
               isActive={path === activeFile}
               onCursorChange={onEditorStateChange}
-              onDirtyChange={handleDirtyChange}
+              onDirtyChange={onDirtyChange}
               onRegisterSaver={registerSaver}
               onOpenFile={onOpenFile}
               previewSeq={previewRequest?.path === path ? previewRequest.seq : 0}
+              anchor={previewRequest?.path === path ? previewRequest.anchor : undefined}
             />
           </div>
         ))}

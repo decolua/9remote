@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { EditorView, basicSetup } from "codemirror";
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateEffect } from "@codemirror/state";
 import { javascript } from "@codemirror/lang-javascript";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
@@ -61,6 +61,7 @@ export default function CodeEditor({
   const { theme } = useTheme();
   const hostRef = useRef(null);
   const viewRef = useRef(null);
+  const loadedRef = useRef(null);
   const changedRef = useRef(onTextChanged);
   const cursorRef = useRef(onCursorChange);
   const saveRef = useRef(onSave);
@@ -82,10 +83,21 @@ export default function CodeEditor({
 
   const { extension: langExtension } = getLanguageInfo(filePath);
 
-  useEffect(() => {
-    if (content === null || content === undefined || !hostRef.current) return;
+  useEffect(() => () => {
+    viewRef.current?.destroy();
+    viewRef.current = null;
+    loadedRef.current = null;
+  }, []);
 
-    const state = EditorState.create({
+  useEffect(() => {
+    if (content == null || !hostRef.current) {
+      viewRef.current?.destroy();
+      viewRef.current = null;
+      loadedRef.current = null;
+      return;
+    }
+
+    const config = {
       doc: content,
       extensions: [
         basicSetup,
@@ -117,16 +129,17 @@ export default function CodeEditor({
           ".cm-gutters": compact ? { fontSize: `${Math.max(8, fontSize - 1)}px` } : {}
         })
       ]
-    });
-
-    viewRef.current?.destroy();
-    viewRef.current = new EditorView({ state, parent: hostRef.current });
-    onRegisterView?.(() => viewRef.current?.state.doc.toString() ?? null, viewRef.current);
-
-    return () => {
-      viewRef.current?.destroy();
-      viewRef.current = null;
     };
+
+    // Settings changes must keep the live document, selection and undo history.
+    if (viewRef.current && loadedRef.current?.filePath === filePath && loadedRef.current.content === content) {
+      viewRef.current.dispatch({ effects: StateEffect.reconfigure.of(config.extensions) });
+      return;
+    }
+    viewRef.current?.destroy();
+    viewRef.current = new EditorView({ state: EditorState.create(config), parent: hostRef.current });
+    loadedRef.current = { filePath, content };
+    onRegisterView?.(() => viewRef.current?.state.doc.toString() ?? null, viewRef.current);
   // langExtension is derived from filePath; onRegisterView is a stable setter.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content, filePath, theme, wordWrap, fontSize, compact]);

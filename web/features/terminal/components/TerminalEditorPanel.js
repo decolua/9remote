@@ -40,20 +40,12 @@ export default function TerminalEditorPanel({
   const diffAbsPath = diff ? resolveDiffFilePath(filePath, workspace) : "";
   const editable = !!filePath && !isDiff && !isPreviewable(filePath);
 
-  const doc = useFileDocument({ filePath: editable ? filePath : "", fileBus });
 
   // The docked panel steps down from the shared editor font (CodeEditor compact), so
   // the +/- bar adjusts the same persisted size the full editor and settings use.
   const [fontSize, setFontSize] = usePersistedState(STORAGE_KEYS.editorFontSize, EDITOR_FONT_DEFAULT);
   const bumpFont = (delta) => setFontSize((v) =>
     Math.max(EDITOR_FONT_MIN, Math.min(EDITOR_FONT_MAX, (v || EDITOR_FONT_DEFAULT) + delta)));
-  // The watch callback must not be rebuilt on every keystroke — doc is a new object each
-  // render, so it is read through a ref instead of captured. Synced in an effect, the
-  // same shape useDirWatch uses for its own callback ref.
-  const docRef = useRef(doc);
-  useEffect(() => { docRef.current = doc; }, [doc]);
-  const guard = useUnsavedGuard({ dirty: editable && doc.dirty, onSave: doc.save });
-
   // Text files with rendered forms (html, markdown, mermaid) can flip between source and preview.
   const previewKind = !editable ? null : getTextPreviewKind(filePath);
   // HTML renders in the remote browser pane, not in-place: its "preview" hands a
@@ -73,6 +65,14 @@ export default function TerminalEditorPanel({
   const [lastPath, setLastPath] = useState(filePath);
   const [prevSaved, setPrevSaved] = useState(false);
   const [lastPreviewSeq, setLastPreviewSeq] = useState(previewSeq);
+  const doc = useFileDocument({ filePath: editable ? filePath : "", fileBus, preview: showRendered && !isHtmlPreview });
+  // The watch callback must not be rebuilt on every keystroke — doc is a new object each
+  // render, so it is read through a ref instead of captured. Synced in an effect, the
+  // same shape useDirWatch uses for its own callback ref.
+  const docRef = useRef(doc);
+  useEffect(() => { docRef.current = doc; }, [doc]);
+  const guard = useUnsavedGuard({ dirty: editable && doc.dirty, onSave: doc.save });
+
   // Adjust during render (not in an effect) — the sanctioned reset-on-prop pattern.
   // Either a new file or a fresh request re-reads the opener's intent, so manually
   // flipping to the source lasts until the next open rather than forever.
@@ -275,16 +275,15 @@ export default function TerminalEditorPanel({
           <DiffView diffPath={makeDiffPath(diff.status, diff.filePath)} workspace={diffRepo} fileBus={fileBus} compact />
         ) : isPreviewable(filePath) ? (
           <FilePreview filePath={filePath} fileBus={fileBus} />
-        ) : showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview kind={previewKind} filePath={filePath} fileBus={fileBus} content={doc.content} reloadKey={saveSeq} />
         ) : doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted text-xs">{t("common.loading")}</div>
+        ) : showRendered && previewKind && !isHtmlPreview ? (
+          <TextPreview anchor={jump?.anchor} previewSeq={previewSeq} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={(path, opts) => guard.guard(() => onOpenFile(path, opts))} content={doc.content} onContentChange={doc.saving ? undefined : doc.updatePreview} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}
             content={doc.content}
             onTextChanged={doc.onTextChanged}
-            onRegisterView={doc.register}
             onSave={doc.save}
             line={jump?.line}
             column={jump?.column}

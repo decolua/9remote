@@ -50,6 +50,7 @@ export default function MermaidViewer({ content, reloadKey = 0 }) {
       if (cancelled) return;
       mermaid.initialize({
         startOnLoad: false,
+        suppressErrorRendering: true,
         theme: theme === "dark" ? "dark" : "default",
         securityLevel: MERMAID_SECURITY_LEVEL,
       });

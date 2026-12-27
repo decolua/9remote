@@ -19,15 +19,13 @@ import EditorKeyBar from "./EditorKeyBar.js";
 // Mobile full-screen editor. The editing itself is CodeEditor + useFileDocument, the same
 // pair the desktop tabs and the terminal panel use; what is special here is the chrome —
 // a key bar, because a phone keyboard has no Esc, Tab or arrows.
-export default function FileEditor({ filePath, fileBus, onBack, line, column, workspace, diffStatus, preview = false }) {
+export default function FileEditor({ filePath, fileBus, onBack, onOpenFile, line, column, workspace, diffStatus, preview = false, anchor }) {
   const { t } = useI18n();
   const previewOnly = isPreviewable(filePath);
   // Opened from a git entry — this overlay exists to show the diff, not the file.
   const diffOnly = !!diffStatus;
   const fileName = filePath.split("/").pop();
 
-  const doc = useFileDocument({ filePath: !diffOnly && !previewOnly ? filePath : "", fileBus });
-  const guard = useUnsavedGuard({ dirty: !diffOnly && !previewOnly && doc.dirty, onSave: doc.save });
 
   const viewRef = useRef(null);
   const [copied, setCopied] = useState(false);
@@ -46,6 +44,9 @@ export default function FileEditor({ filePath, fileBus, onBack, line, column, wo
   const [saveSeq, setSaveSeq] = useState(0);
   const [lastPath, setLastPath] = useState(filePath);
   const [prevSaved, setPrevSaved] = useState(false);
+  const doc = useFileDocument({ filePath: !diffOnly && !previewOnly ? filePath : "", fileBus, preview: showRendered && !isHtmlPreview });
+  const guard = useUnsavedGuard({ dirty: !diffOnly && !previewOnly && doc.dirty, onSave: doc.save });
+
   // Adjust during render (not in an effect) — the sanctioned reset-on-prop pattern.
   if (lastPath !== filePath) {
     setLastPath(filePath);
@@ -233,16 +234,16 @@ export default function FileEditor({ filePath, fileBus, onBack, line, column, wo
           )
         ) : previewOnly ? (
           <FilePreview filePath={filePath} fileBus={fileBus} />
-        ) : showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview kind={previewKind} filePath={filePath} fileBus={fileBus} content={doc.content} reloadKey={saveSeq} />
         ) : doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted">{t("common.loading")}</div>
+        ) : showRendered && previewKind && !isHtmlPreview ? (
+          <TextPreview anchor={anchor} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={(path, opts) => guard.guard(() => onOpenFile(path, opts))} content={doc.content} onContentChange={doc.saving ? undefined : doc.updatePreview} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}
             content={doc.content}
             onTextChanged={doc.onTextChanged}
-            onRegisterView={(readText, view) => { doc.register(readText); registerView(readText, view); }}
+            onRegisterView={registerView}
             onSave={doc.save}
             line={line}
             column={column}
