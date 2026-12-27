@@ -3,6 +3,7 @@
 import { memo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkFrontmatter from "remark-frontmatter";
 import { Check, Copy } from "@/shared/components/ui/Icon";
 import { openExternal } from "@/shared/utils/openExternal";
 import { vibrate } from "@/shared/utils/vibration";
@@ -69,6 +70,10 @@ export const MARKDOWN_COMPONENTS = {
     const [copied, setCopied] = useState(false);
     const ref = useRef(null);
 
+    if (_node?.properties.dataFrontmatter) {
+      return <pre className="mb-3 whitespace-pre-wrap wrap-anywhere text-[11px] leading-normal text-text-muted">{children}</pre>;
+    }
+
     const handleCopy = (e) => {
       e.stopPropagation();
       vibrate();
@@ -127,19 +132,31 @@ export const MARKDOWN_COMPONENTS = {
   }
 };
 
+const FRONTMATTER_OPTIONS = {
+  handlers: {
+    yaml: (_state, node) => ({
+      type: "element",
+      tagName: "pre",
+      properties: { dataFrontmatter: true },
+      children: [{ type: "text", value: node.value }]
+    })
+  }
+};
+
 // Memoized on the text: parsing is O(content), and a streaming reply re-renders its
 // parent per token — without this the whole message is re-parsed every token, which is
 // O(content²) over one answer. `components` still arrives as a fresh object each render,
 // so it is deliberately not compared.
-const MarkdownBody = memo(function MarkdownBody({ content, components }) {
+const MarkdownBody = memo(function MarkdownBody({ content, components, frontmatter }) {
   return (
     <Markdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={frontmatter ? [remarkGfm, remarkFrontmatter] : [remarkGfm]}
+      remarkRehypeOptions={frontmatter ? FRONTMATTER_OPTIONS : undefined}
       components={components ? { ...MARKDOWN_COMPONENTS, ...components } : MARKDOWN_COMPONENTS}
     >
       {content}
     </Markdown>
   );
-}, (prev, next) => prev.content === next.content);
+}, (prev, next) => prev.content === next.content && prev.frontmatter === next.frontmatter);
 
 export default MarkdownBody;
