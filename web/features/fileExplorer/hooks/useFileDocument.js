@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * One file's contents, dirty flag and save, shared by every editor shell.
@@ -10,11 +10,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * failures until long after the edit that caused them.
  *
  * The live text lives in CodeMirror, not in React state — re-rendering the document on
- * every keystroke is what makes an editor feel slow. `register` hands this hook a reader
- * for it; `dirty` is driven by the editor telling us the text moved away from what was
- * loaded.
+ * every keystroke is what makes an editor feel slow. Keep a draft in a ref so switching
+ * to the rendered preview can preserve the editor text without rebuilding it on each keystroke.
  */
-export function useFileDocument({ filePath, fileBus }) {
+export function useFileDocument({ filePath, fileBus, preview }) {
   const [loading, setLoading] = useState(true);
   const [content, setContent] = useState(null);
   const [error, setError] = useState("");
@@ -23,25 +22,62 @@ export function useFileDocument({ filePath, fileBus }) {
   const [justSaved, setJustSaved] = useState(false);
 
   const originalRef = useRef("");
-  const readTextRef = useRef(null);
+  const draftRef = useRef(null);
+  const documentRef = useRef(null);
   const savedTimerRef = useRef(null);
   // Set while something else is writing this file, so an editor holding unsaved edits
   // can offer the reload instead of having it done under the user's hands.
   const [staleOnDisk, setStaleOnDisk] = useState(false);
+  // Clear the previous document before the next file read starts.
+  const [documentSource, setDocumentSource] = useState({ filePath, fileBus });
+  if (documentSource.filePath !== filePath || documentSource.fileBus !== fileBus) {
+    setDocumentSource({ filePath, fileBus });
+    setContent(null);
+    setLoading(true);
+    setSaving(false);
+    setJustSaved(false);
+    setError("");
+    setDirty(false);
+    setStaleOnDisk(false);
+  }
 
-  // The editor calls this once it can read its own document.
-  const register = useCallback((readText) => { readTextRef.current = readText; }, []);
+  // Invalidate every pending read/write callback when the document changes.
+  useLayoutEffect(() => {
+    documentRef.current = { filePath, fileBus, readId: 0, loading: !!filePath, saving: false };
+    draftRef.current = null;
+    originalRef.current = "";
+    return () => {
+      documentRef.current = null;
+      clearTimeout(savedTimerRef.current);
+    };
+  }, [filePath, fileBus]);
+
+  const getDocument = useCallback(() => {
+    const document = documentRef.current;
+    return document?.filePath === filePath && document.fileBus === fileBus ? document : null;
+  }, [filePath, fileBus]);
+  const getDraft = useCallback(() => getDocument() ? draftRef.current : null, [getDocument]);
+
+  useLayoutEffect(() => {
+    // Snapshot the imperative editor draft before the rendered view is painted.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (preview) setContent(getDraft());
+  }, [preview, getDraft]);
 
   // Read the file's text. Over ~64KB the host cannot answer inline (SCTP message
   // limit) and asks us to stream the file instead.
-  const readText = useCallback(async (isCancelled = () => false) => {
-    const result = await fileBus.readFile(filePath);
-    if (isCancelled()) return { cancelled: true };
-    if (!result?.success) return { error: result?.error || "" };
+  const readText = useCallback(async () => {
+    const document = getDocument();
+    if (!document) return {};
+    const readId = ++document.readId;
+    const isCurrent = () => documentRef.current === document && document.readId === readId;
+    try {
+      const result = await fileBus.readFile(filePath);
+      if (!isCurrent()) return {};
+      if (!result?.success) return { error: result?.error || "", isCurrent };
 
-    let text = result.content;
-    if (result.streamInstead) {
-      try {
+      let text = result.content;
+      if (result.streamInstead) {
         const chunks = [];
         await new Promise((resolve, reject) => {
           fileBus.streamMedia(filePath, {
@@ -51,42 +87,42 @@ export function useFileDocument({ filePath, fileBus }) {
             onError: reject
           });
         });
-        if (isCancelled()) return { cancelled: true };
+        if (!isCurrent()) return {};
         text = await new Blob(chunks).text();
-      } catch (e) {
-        if (isCancelled()) return { cancelled: true };
-        return { error: e?.message || "" };
       }
+      return { text, isCurrent };
+    } catch (e) {
+      return { error: e?.message || "", isCurrent };
     }
-    return { text };
-  }, [filePath, fileBus]);
+  }, [filePath, fileBus, getDocument]);
 
-  // Read the file into the document. `isCancelled` lets the mount effect abandon a read
-  // whose file has already been switched away from; reload() passes nothing.
-  const load = useCallback(async (isCancelled = () => false) => {
+  const load = useCallback(async () => {
+    const document = getDocument();
+    if (!document || document.saving) return;
+    document.loading = true;
     setLoading(true);
     setError("");
-    setDirty(false);
     setStaleOnDisk(false);
 
-    const { text, error } = await readText(isCancelled);
+    const { text, error, isCurrent } = await readText();
+    if (!isCurrent?.()) return;
+    document.loading = false;
     if (text === undefined) {
-      if (error !== undefined) {
-        setError(error);
-        setLoading(false);
-      }
+      setError(error || "");
+      setContent(getDraft());
+      setLoading(false);
       return;
     }
 
     originalRef.current = text;
+    draftRef.current = text;
     setContent(text);
+    setDirty(false);
     setLoading(false);
-  }, [readText]);
+  }, [getDocument, readText, getDraft]);
 
   useEffect(() => {
-    let cancelled = false;
-    // Shells pass "" for a diff or a previewable binary: hooks cannot be skipped, so the
-    // hook is told there is no document rather than being called conditionally.
+    // Shells pass "" for a diff or a previewable binary.
     if (!filePath) {
       setLoading(false);
       setContent(null);
@@ -95,45 +131,54 @@ export function useFileDocument({ filePath, fileBus }) {
       setStaleOnDisk(false);
       return;
     }
-    load(() => cancelled);
-    return () => { cancelled = true; };
+    load();
   }, [filePath, load]);
 
-  // External change on a clean document: read without the loading state and swap
-  // only when the disk really differs — the echo of our own save lands as a no-op
-  // instead of a flash that rebuilds the editor and drops the cursor.
+  // External change on a clean document: ignore old reads and preserve edits made meanwhile.
   const silentReload = useCallback(async () => {
-    const { text } = await readText();
-    if (text === undefined || text === originalRef.current) return;
-    // The user typed while the read was in flight — offer the reload, never clobber.
-    const live = readTextRef.current?.();
+    const { text, isCurrent } = await readText();
+    if (!isCurrent?.() || text === undefined || text === originalRef.current) return;
+    const live = getDraft();
     if (live != null && live !== originalRef.current) { setStaleOnDisk(true); return; }
     originalRef.current = text;
+    draftRef.current = text;
     setContent(text);
-  }, [readText]);
+  }, [readText, getDraft]);
 
   // Someone else wrote the file. Clean documents take the new text quietly; a dirty
   // one only raises the flag, because replacing text the user is halfway through
   // typing loses work no undo can reach.
   const onChangedOnDisk = useCallback(() => {
+    const document = getDocument();
+    if (!document || document.loading || document.saving) return;
     if (dirty) { setStaleOnDisk(true); return; }
     silentReload();
-  }, [dirty, silentReload]);
-
-  useEffect(() => () => clearTimeout(savedTimerRef.current), []);
+  }, [dirty, getDocument, silentReload]);
 
   // Called by the editor on every document change.
   const onTextChanged = useCallback((text) => {
+    if (!getDocument()) return;
+    draftRef.current = text;
     setDirty(text !== originalRef.current);
-  }, []);
+  }, [getDocument]);
 
   const save = useCallback(async () => {
-    const text = readTextRef.current?.();
-    if (text == null || saving) return true;
-    if (text === originalRef.current) return true;
+    const document = getDocument();
+    if (!document || document.saving || document.loading) return false;
+    const text = getDraft();
+    if (text == null || text === originalRef.current) return true;
 
+    document.saving = true;
+    document.readId++;
     setSaving(true);
-    const result = await fileBus.writeFile(filePath, text);
+    let result;
+    try {
+      result = await fileBus.writeFile(filePath, text);
+    } catch (e) {
+      result = { success: false, error: e?.message || "" };
+    }
+    if (documentRef.current !== document) return false;
+    document.saving = false;
     setSaving(false);
 
     if (!result?.success) {
@@ -141,7 +186,8 @@ export function useFileDocument({ filePath, fileBus }) {
       return false;
     }
     originalRef.current = text;
-    setDirty(false);
+    const stillDirty = getDraft() !== text;
+    setDirty(stillDirty);
     setError("");
     setJustSaved(true);
     clearTimeout(savedTimerRef.current);
@@ -149,18 +195,20 @@ export function useFileDocument({ filePath, fileBus }) {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("fileExplorer:fileSaved", { detail: { filePath } }));
     }
-    return true;
-  }, [filePath, fileBus, saving]);
+    return !stillDirty;
+  }, [filePath, fileBus, getDocument, getDraft]);
 
   // Give up the edits and go back to what is on disk.
   const discard = useCallback(() => {
+    if (!getDocument()) return;
     setDirty(false);
+    draftRef.current = originalRef.current;
     setContent(originalRef.current);
-  }, []);
+  }, [getDocument]);
 
   return {
     loading, content, error, dirty, saving, justSaved, staleOnDisk,
-    register, onTextChanged, save, discard, setError,
+    onTextChanged, save, discard, setError,
     reload: load, onChangedOnDisk
   };
 }

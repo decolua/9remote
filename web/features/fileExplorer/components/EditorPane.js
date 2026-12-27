@@ -27,7 +27,6 @@ export default function EditorPane({
 }) {
   const { t } = useI18n();
   const editable = !isDiffPath(filePath) && !isPreviewable(filePath);
-  const doc = useFileDocument({ filePath: editable ? filePath : "", fileBus });
 
   // Text files with rendered forms (html, markdown, mermaid) can flip between source and preview.
   const previewKind = editable ? getTextPreviewKind(filePath) : null;
@@ -41,6 +40,8 @@ export default function EditorPane({
   const [lastPath, setLastPath] = useState(filePath);
   const [prevSaved, setPrevSaved] = useState(false);
   const [lastPreviewSeq, setLastPreviewSeq] = useState(previewSeq);
+  const doc = useFileDocument({ filePath: editable ? filePath : "", fileBus, preview: showRendered && !isHtmlPreview });
+
   // Adjust during render (not in an effect) — the sanctioned reset-on-prop pattern.
   if (lastPath !== filePath) {
     setLastPath(filePath);
@@ -202,16 +203,15 @@ export default function EditorPane({
       )}
 
       <div className="flex-1 min-h-0">
-        {showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview kind={previewKind} filePath={filePath} fileBus={fileBus} content={doc.content} reloadKey={saveSeq} />
-        ) : doc.loading ? (
+        {doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted text-sm">{t("common.loading")}</div>
+        ) : showRendered && previewKind && !isHtmlPreview ? (
+          <TextPreview kind={previewKind} filePath={filePath} fileBus={fileBus} content={doc.content} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}
             content={doc.content}
             onTextChanged={doc.onTextChanged}
-            onRegisterView={doc.register}
             onSave={doc.save}
             onCursorChange={onCursorChange}
           />
