@@ -205,7 +205,7 @@ export default function EditorPane({
         {doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted text-sm">{t("common.loading")}</div>
         ) : showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview anchor={anchor} previewSeq={previewSeq} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={onOpenFile} content={doc.content} reloadKey={saveSeq} />
+          <TextPreview anchor={anchor} previewSeq={previewSeq} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={onOpenFile} content={doc.content} onContentChange={doc.saving ? undefined : doc.updatePreview} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}

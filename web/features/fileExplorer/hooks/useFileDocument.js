@@ -162,6 +162,12 @@ export function useFileDocument({ filePath, fileBus, preview }) {
     setDirty(text !== originalRef.current);
   }, [getDocument]);
 
+  const updatePreview = useCallback((text) => {
+    if (!getDocument()) return;
+    onTextChanged(text);
+    setContent(text);
+  }, [getDocument, onTextChanged]);
+
   const save = useCallback(async () => {
     const document = getDocument();
     if (!document || document.saving || document.loading) return false;
@@ -208,7 +214,7 @@ export function useFileDocument({ filePath, fileBus, preview }) {
 
   return {
     loading, content, error, dirty, saving, justSaved, staleOnDisk,
-    onTextChanged, save, discard, setError,
+    updatePreview, onTextChanged, save, discard, setError,
     reload: load, onChangedOnDisk
   };
 }

@@ -237,7 +237,7 @@ export default function FileEditor({ filePath, fileBus, onBack, onOpenFile, line
         ) : doc.loading ? (
           <div className="h-full flex items-center justify-center text-text-muted">{t("common.loading")}</div>
         ) : showRendered && previewKind && !isHtmlPreview ? (
-          <TextPreview anchor={anchor} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={(path, opts) => guard.guard(() => onOpenFile(path, opts))} content={doc.content} reloadKey={saveSeq} />
+          <TextPreview anchor={anchor} kind={previewKind} filePath={filePath} workspace={workspace} onOpenFile={(path, opts) => guard.guard(() => onOpenFile(path, opts))} content={doc.content} onContentChange={doc.saving ? undefined : doc.updatePreview} reloadKey={saveSeq} />
         ) : (
           <CodeEditor
             filePath={filePath}

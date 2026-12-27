@@ -16,7 +16,7 @@ const previewComponents = {
   }
 };
 
-export default function MarkdownViewer({ content, filePath, workspace, onOpenFile, anchor, previewSeq }) {
+export default function MarkdownViewer({ content, filePath, workspace, onOpenFile, anchor, previewSeq, onContentChange }) {
   const { t } = useI18n();
 
   function resolveLink(href) {
@@ -39,7 +39,7 @@ export default function MarkdownViewer({ content, filePath, workspace, onOpenFil
   return (
     <div className="h-full overflow-auto p-4 sm:p-6 bg-bg select-text">
       <div className="max-w-4xl mx-auto">
-        <MarkdownBody content={content} frontmatter components={previewComponents} resolveLink={resolveLink} anchor={anchor} previewSeq={previewSeq} />
+        <MarkdownBody content={content} frontmatter components={previewComponents} resolveLink={resolveLink} anchor={anchor} previewSeq={previewSeq} onContentChange={onContentChange} />
       </div>
     </div>
   );

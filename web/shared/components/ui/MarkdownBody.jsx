@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkFrontmatter from "remark-frontmatter";
@@ -71,6 +71,8 @@ function MarkdownLink({ children, className, href, node: _node, resolveLink, ...
     </a>
   );
 }
+
+const TaskChangeContext = createContext(null);
 
 export const MARKDOWN_COMPONENTS = {
   h1: tag("h1", "text-xl sm:text-2xl font-bold border-b border-border-subtle pb-2 mt-5 mb-3 text-text first:mt-0"),
@@ -152,21 +154,50 @@ export const MARKDOWN_COMPONENTS = {
       </code>
     );
   },
-  input: ({ type, checked, node: _node, ...props }) => {
+  input: function TaskCheckbox({ type, checked, node, ...props }) {
+    const onTaskChange = useContext(TaskChangeContext);
     if (type === "checkbox") {
+      const offset = node?.properties.dataTaskOffset;
+      const editable = !!onTaskChange && Number.isInteger(offset);
       return (
         <input
+          {...props}
           type="checkbox"
           checked={checked}
-          readOnly
-          className="mr-2 rounded accent-brand-500 cursor-default"
-          {...props}
+          disabled={editable ? false : props.disabled}
+          readOnly={!editable}
+          onChange={editable ? (event) => onTaskChange(offset, event.target.checked) : undefined}
+          aria-label={editable ? (checked ? "Uncheck task" : "Check task") : props["aria-label"]}
+          className={`mr-2 rounded accent-brand-500 ${editable ? "cursor-pointer" : "cursor-default"}`}
         />
       );
     }
     return <input type={type} {...props} />;
   }
 };
+
+// GFM creates the checkbox without a source position; its parsed list item has one.
+function rehypeTaskOffsets() {
+  return (tree, file) => {
+    const source = String(file.value);
+    function visit(node) {
+      if (node.tagName === "li" && node.properties.className?.includes("task-list-item")) {
+        const isCheckbox = (child) => child.tagName === "input" && child.properties.type === "checkbox";
+        const checkbox = node.children.find(isCheckbox) || node.children.find((child) => child.tagName === "p")?.children.find(isCheckbox);
+        const start = node.position?.start.offset;
+        if (checkbox && Number.isInteger(start)) {
+          const bracket = source.indexOf("[", start);
+          const marker = source.slice(bracket, bracket + 3);
+          if (bracket >= start && bracket + 3 <= node.position.end.offset && /^\[[ xX\t]\]$/.test(marker)) {
+            checkbox.properties.dataTaskOffset = bracket + 1;
+          }
+        }
+      }
+      node.children?.forEach(visit);
+    }
+    visit(tree);
+  };
+}
 
 const FRONTMATTER_OPTIONS = {
   handlers: {
@@ -182,22 +213,28 @@ const FRONTMATTER_OPTIONS = {
 // Memoized on the text: parsing is O(content), and a streaming reply re-renders its
 // parent per token — without this the whole message is re-parsed every token, which is
 // O(content²) over one answer. File previews also depend on the current link handler.
-const MarkdownBody = memo(function MarkdownBody({ content, components, resolveLink, anchor, previewSeq, frontmatter }) {
+const MarkdownBody = memo(function MarkdownBody({ content, components, resolveLink, anchor, previewSeq, frontmatter, onContentChange }) {
   const rootRef = useRef(null);
   useEffect(() => {
     if (anchor) scrollToAnchor(rootRef.current, anchor);
   }, [anchor, previewSeq]);
   const tags = { ...MARKDOWN_COMPONENTS, ...components };
   if (resolveLink) tags.a = (props) => <MarkdownLink {...props} resolveLink={resolveLink} />;
+  const onTaskChange = onContentChange ? (offset, checked) => {
+    onContentChange(content.slice(0, offset) + (checked ? "x" : " ") + content.slice(offset + 1));
+  } : null;
   return (
     <div ref={rootRef} data-markdown="" className="contents">
-      <Markdown
-        remarkPlugins={frontmatter ? [remarkGfm, remarkFrontmatter] : [remarkGfm]}
-        remarkRehypeOptions={frontmatter ? FRONTMATTER_OPTIONS : undefined}
-        components={tags}
-      >
-        {content}
-      </Markdown>
+      <TaskChangeContext.Provider value={onTaskChange}>
+        <Markdown
+          remarkPlugins={frontmatter ? [remarkGfm, remarkFrontmatter] : [remarkGfm]}
+          remarkRehypeOptions={frontmatter ? FRONTMATTER_OPTIONS : undefined}
+          rehypePlugins={onContentChange ? [rehypeTaskOffsets] : undefined}
+          components={tags}
+        >
+          {content}
+        </Markdown>
+      </TaskChangeContext.Provider>
     </div>
   );
 });
