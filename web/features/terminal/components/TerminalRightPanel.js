@@ -90,6 +90,7 @@ function TerminalRightPanel({
   const subRepos = gitRepos.filter((r) => !isMainRepo(r)).sort((a, b) =>
     ((countOf(b) > 0) - (countOf(a) > 0)) || (a.relPath || a.path).localeCompare(b.relPath || b.path)
   );
+  const onlyNestedRepos = mainRepos.length === 0 && subRepos.length > 0;
   const hiddenCleanCount = showCleanRepos ? 0 : visibleRepos.length - gitRepos.length;
   const mutedCount = repos.length - visibleRepos.length;
   // With many repos, open one instead of leaving every section collapsed: a repo on a
@@ -438,7 +439,7 @@ function TerminalRightPanel({
           )
         ) : activeTab === "git" ? (
           <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 overflow-y-auto modal-scrollable">
+          <div className={`${onlyNestedRepos ? "flex-none" : "flex-1"} min-h-0 overflow-y-auto modal-scrollable`}>
             {/* A workspace holding many clones would otherwise list every one of them and
                 mount a git-status panel each. Only repos with changes show by default.
                 The workspace's own repo leads; nested clones are pinned to the bottom
@@ -463,12 +464,12 @@ function TerminalRightPanel({
             )}
           </div>
 
-          {/* Nested clones live at the very bottom of the tab, under a divider and out of
-              the main repo's scroll: the workspace itself always reads as the subject.
+          {/* Nested clones live at the bottom when the workspace has its own repo.
+              Otherwise they use the available height instead of leaving the top empty.
               The scan/link actions sit here too — they are about what the list left out,
               not about the repo it leads with. */}
           {(subRepos.length > 0 || hiddenCleanCount > 0 || mutedCount > 0 || !deep) && (
-            <div className="flex-shrink-0 max-h-[45%] overflow-y-auto modal-scrollable border-t border-border-subtle bg-surface/40">
+            <div className={`${onlyNestedRepos ? "flex-1 min-h-0" : "flex-shrink-0 max-h-[45%]"} overflow-y-auto modal-scrollable border-t border-border-subtle bg-surface/40`}>
               {subRepos.length > 0 && (
                 <p className="px-3 py-1 text-[10px] uppercase tracking-wider text-text-subtle">
                   {t("workspaces.nestedRepos", { count: subRepos.length })}

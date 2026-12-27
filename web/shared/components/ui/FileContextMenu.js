@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Copy, FileText, ExternalLink, Undo2, X, EyeOff } from "./Icon";
 
 // VSCode-style right-click menu for a file row.
-// items: array of { key, label, icon, onClick, danger?, disabled? }
+// items: array of { key, label, icon, onClick, danger?, disabled?, separated?, pressed? }
 // onClose: hide the menu
 export default function FileContextMenu({ x, y, items, onClose }) {
   const ref = useRef(null);
@@ -50,8 +50,9 @@ export default function FileContextMenu({ x, y, items, onClose }) {
           key={item.key + i}
           type="button"
           disabled={item.disabled}
+          aria-pressed={item.pressed}
           onClick={(e) => { e.stopPropagation(); item.onClick?.(); onClose(); }}
-          className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-left transition-colors ${
+          className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-left transition-colors ${item.separated ? "mt-1 border-t border-border" : ""} ${
             item.disabled
               ? "text-text-subtle cursor-not-allowed"
               : item.danger
@@ -59,7 +60,9 @@ export default function FileContextMenu({ x, y, items, onClose }) {
                 : "text-text hover:bg-surface-2"
           }`}
         >
-          {item.icon && <item.icon size={14} className="flex-shrink-0" />}
+          {item.icon
+            ? <item.icon size={14} className="flex-shrink-0" />
+            : item.pressed !== undefined && <span aria-hidden="true" className="w-3.5 flex-shrink-0" />}
           <span className="flex-1 truncate">{item.label}</span>
         </button>
       ))}

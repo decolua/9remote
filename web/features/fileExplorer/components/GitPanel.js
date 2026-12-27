@@ -1,17 +1,19 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { GIT_STATUS_COLORS, GIT_REFRESH_EVENT, isImageFile } from "../constants/fileExplorer.js";
+import { STORAGE_KEYS, GIT_STATUS_COLORS, GIT_REFRESH_EVENT, isImageFile } from "../constants/fileExplorer.js";
 import { resolveFileIcon } from "../constants/fileIcons.js";
 import ConfirmDialog from "@/shared/components/ui/ConfirmDialog";
 import GitActionsModal from "./GitActionsModal.js";
-import { ChevronLeft, Eye, Trash2, RefreshCw, GitBranch } from "@/shared/components/ui/Icon";
+import { ChevronLeft, Eye, Trash2, RefreshCw, Check, GitBranch, MoreHorizontal } from "@/shared/components/ui/Icon";
 import FileContextMenu, { FILE_MENU_ICONS } from "@/shared/components/ui/FileContextMenu";
 import { vibrate } from "@/shared/utils/vibration";
 import { useI18n } from "@/shared/i18n";
+import { usePersistedState } from "@/shared/hooks/usePersistedState";
 import DiffBody from "./DiffBody.js";
 import ImageDiffView from "./ImageDiffView.js";
 import { addToGitignore } from "../lib/gitignore.js";
+import GitChangesTree from "./GitChangesTree.js";
 
 export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
   const { t } = useI18n();
@@ -29,6 +31,8 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
   const [ahead, setAhead] = useState(null);
   const [behind, setBehind] = useState(null);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(null);
+  const [groupByDirectory, setGroupByDirectory] = usePersistedState(STORAGE_KEYS.gitGroupByDirectory, false);
 
   // Load git status
   const loadStatus = useCallback(async () => {
@@ -180,7 +184,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
   };
 
   // Render file item with actions
-  const renderFileItem = (file) => {
+  const renderFileItem = (file, depth = 0) => {
     const fileName = file.path.split("/").pop();
     const dirPath = file.path.includes("/") ? file.path.substring(0, file.path.lastIndexOf("/") + 1) : "";
     const showStats = file.added > 0 || file.deleted > 0;
@@ -188,6 +192,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
     return (
       <div
         key={file.path}
+        style={depth ? { marginLeft: `${depth * 12}px` } : undefined}
         className="px-3 py-2 bg-surface rounded hover:bg-surface-2 transition"
         onContextMenu={(e) => openCtxMenu(file, e)}
       >
@@ -201,7 +206,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
             className="flex-1 min-w-0 text-left"
           >
             <div className="text-text font-medium truncate" title={file.path}>{fileName}</div>
-            {dirPath && (
+            {dirPath && !depth && (
               <div className="text-text-muted text-xs truncate" title={dirPath}>{dirPath}</div>
             )}
           </button>
@@ -247,6 +252,14 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
     );
   };
 
+  const renderFileList = (files) => {
+    if (!groupByDirectory) return files.map((file) => renderFileItem(file));
+    return (
+      <GitChangesTree files={files} workspace={workspace} fileBus={fileBus}
+        renderFile={renderFileItem} onDone={loadStatus} onError={setError} />
+    );
+  };
+
   return (
     <div className="h-full bg-bg flex flex-col">
       {/* Header */}
@@ -265,11 +278,18 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
           {behind > 0 && <span className="text-xs font-medium px-1.5 py-0.5 rounded-brand bg-surface-3 text-text-muted">↓{behind}</span>}
         </h1>
         <button
-          onClick={() => { vibrate(); setActionsOpen(true); }}
+          type="button"
+          onClick={(e) => {
+            vibrate();
+            const { right, bottom } = e.currentTarget.getBoundingClientRect();
+            setMoreMenu({ x: right, y: bottom + 4 });
+          }}
           className="ml-auto p-2 bg-surface-2 hover:bg-surface-3 text-text rounded-brand transition-all duration-200"
           title={t("git.gitActions")}
+          aria-label={t("git.gitActions")}
+          aria-expanded={!!moreMenu}
         >
-          <GitBranch className="w-5 h-5" />
+          <MoreHorizontal className="w-5 h-5" />
         </button>
         <button
           onClick={() => {
@@ -339,7 +359,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
                   <div>
                     <h3 className="text-text-muted text-sm mb-2">{t("git.modified")} ({groupedFiles.modified.length})</h3>
                     <div className="space-y-1">
-                      {groupedFiles.modified.map(renderFileItem)}
+                      {renderFileList(groupedFiles.modified)}
                     </div>
                   </div>
                 )}
@@ -348,7 +368,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
                   <div>
                     <h3 className="text-text-muted text-sm mb-2">{t("git.added")} ({groupedFiles.added.length})</h3>
                     <div className="space-y-1">
-                      {groupedFiles.added.map(renderFileItem)}
+                      {renderFileList(groupedFiles.added)}
                     </div>
                   </div>
                 )}
@@ -357,7 +377,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
                   <div>
                     <h3 className="text-text-muted text-sm mb-2">{t("git.deleted")} ({groupedFiles.deleted.length})</h3>
                     <div className="space-y-1">
-                      {groupedFiles.deleted.map(renderFileItem)}
+                      {renderFileList(groupedFiles.deleted)}
                     </div>
                   </div>
                 )}
@@ -366,7 +386,7 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
                   <div>
                     <h3 className="text-text-muted text-sm mb-2">{t("git.untrackedTitle")} ({groupedFiles.untracked.length})</h3>
                     <div className="space-y-1">
-                      {groupedFiles.untracked.map(renderFileItem)}
+                      {renderFileList(groupedFiles.untracked)}
                     </div>
                   </div>
                 )}
@@ -450,6 +470,21 @@ export default function GitPanel({ workspace, fileBus, onBack, onOpenFile }) {
         title={confirmDialog.title}
         message={confirmDialog.message}
       />
+      {moreMenu && (
+        <FileContextMenu
+          x={moreMenu.x}
+          y={moreMenu.y}
+          items={[
+            { key: "gitActions", label: t("git.gitActions"), icon: GitBranch, onClick: () => setActionsOpen(true) },
+            activeTab === "status" && {
+              key: "groupByDirectory", label: t("git.groupByDirectory"),
+              icon: groupByDirectory ? Check : undefined, separated: true, pressed: groupByDirectory,
+              onClick: () => { vibrate(); setGroupByDirectory((current) => !current); }
+            }
+          ]}
+          onClose={() => setMoreMenu(null)}
+        />
+      )}
       {actionsOpen && (
         <GitActionsModal
           workspace={workspace}

@@ -256,6 +256,7 @@ export const GIT_AUTO_REFRESH_EVENTS = [
 ];
 
 export const STORAGE_KEYS = {
+  gitGroupByDirectory: "fileExplorer.gitGroupByDirectory",
   sidebarWidth: "fileExplorer.sidebarWidth",
   sidebarVisible: "fileExplorer.sidebarVisible",
   bottomPanelVisible: "fileExplorer.bottomPanelVisible",
