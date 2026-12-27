@@ -1,16 +1,18 @@
 "use client";
 
 import { memo, useState, useEffect, useCallback, useMemo } from "react";
-import { ChevronDown, ChevronRight, GitBranch, Plus, RefreshCw, X, ExternalLink, MoreHorizontal, ArrowUp, ArrowDown, EyeOff } from "@/shared/components/ui/Icon";
+import { ChevronDown, ChevronRight, Check, GitBranch, Plus, RefreshCw, X, ExternalLink, MoreHorizontal, ArrowUp, ArrowDown, EyeOff } from "@/shared/components/ui/Icon";
 import { vibrate } from "@/shared/utils/vibration";
 import ConfirmDialog from "@/shared/components/ui/ConfirmDialog";
 import FileContextMenu from "@/shared/components/ui/FileContextMenu";
 import { useI18n } from "@/shared/i18n";
+import { usePersistedState } from "@/shared/hooks/usePersistedState";
 import useIsTouch from "@/shared/hooks/useIsTouch.js";
-import { GIT_STATUS_COLORS, GIT_REFRESH_EVENT, GIT_AUTO_REFRESH_EVENTS, GIT_STATUS_DEBOUNCE_MS, SCM_RENDER_CHUNK, SCM_RENDER_STEP, makeDiffPath, makeRepoDiffPath } from "../constants/fileExplorer.js";
+import { STORAGE_KEYS, GIT_STATUS_COLORS, GIT_REFRESH_EVENT, GIT_AUTO_REFRESH_EVENTS, GIT_STATUS_DEBOUNCE_MS, SCM_RENDER_CHUNK, SCM_RENDER_STEP, makeDiffPath, makeRepoDiffPath } from "../constants/fileExplorer.js";
 import { resolveFileIcon } from "../constants/fileIcons.js";
 import { commitSummary, pushSummary, pullSummary } from "../lib/gitOutput.js";
 import { addToGitignore } from "../lib/gitignore.js";
+import GitChangesTree from "./GitChangesTree.js";
 
 const SECTION_CHANGES = "changes";
 const SECTION_UNTRACKED = "untracked";
@@ -40,13 +42,14 @@ function joinPath(base, rel) {
 const scmRowPropsEqual = (a, b) =>
   a.file.path === b.file.path && a.file.status === b.file.status
   && a.workspace === b.workspace && a.isUntracked === b.isUntracked
-  && a.isTouch === b.isTouch && a.t === b.t;
+  && a.isTouch === b.isTouch && a.depth === b.depth && a.t === b.t;
 
-const ScmFileRow = memo(function ScmFileRow({ file, workspace, isUntracked, t, isTouch, openDiff, onCtxMenu, onDiscard, onStage }) {
+const ScmFileRow = memo(function ScmFileRow({ file, workspace, isUntracked, depth = 0, t, isTouch, openDiff, onCtxMenu, onDiscard, onStage }) {
   const colorClass = GIT_STATUS_COLORS[file.status] || "text-text-muted";
   const absPath = joinPath(workspace, file.path);
   return (
     <div
+      style={depth ? { paddingLeft: `${8 + depth * 12}px` } : undefined}
       className="group relative flex items-center gap-1.5 px-2 py-1 hover:bg-surface-2 cursor-pointer"
       onContextMenu={(e) => onCtxMenu(file, e)}
       onClick={() => {
@@ -58,7 +61,7 @@ const ScmFileRow = memo(function ScmFileRow({ file, workspace, isUntracked, t, i
     >
       <span className="flex-shrink-0 flex items-center">{resolveFileIcon({ name: basename(file.path), path: file.path, type: "file" }, 16)}</span>
       <span className="truncate text-xs text-text" title={file.path}>{basename(file.path)}</span>
-      <span className="truncate text-[11px] text-text-muted flex-1" title={dirname(file.path)}>{dirname(file.path)}</span>
+      <span className="truncate text-[11px] text-text-muted flex-1" title={dirname(file.path)}>{!depth && dirname(file.path)}</span>
       {/* VS Code parity: hover shows only Discard + Stage, floating OVER the directory
           text (no reserved space — the full row width stays readable when not hovered).
           Opening the file itself is a context-menu action; the row click opens the diff. */}
@@ -104,6 +107,7 @@ export default function ScmPanel({ workspace, fileBus, onOpenFile, tagDiffWithRe
   // Split-button menu (VS Code parity): the primary action commits, the arrow
   // offers the variants. `pendingPush` defers the push until the stage confirm returns.
   const [pendingPush, setPendingPush] = useState(false);
+  const [groupByDirectory, setGroupByDirectory] = usePersistedState(STORAGE_KEYS.gitGroupByDirectory, false);
   const [commitMenu, setCommitMenu] = useState(null);
   const [moreMenu, setMoreMenu] = useState(null);
 
@@ -287,12 +291,13 @@ export default function ScmPanel({ workspace, fileBus, onOpenFile, tagDiffWithRe
     ];
   }, [workspace, onOpenFile, copyToClipboard, handleAddToGitignore, t]);
 
-  const renderFileRow = (file, isUntracked) => (
+  const renderFileRow = (file, isUntracked, depth = 0) => (
     <ScmFileRow
       key={`${file.status}-${file.path}`}
       file={file}
       workspace={workspace}
       isUntracked={isUntracked}
+      depth={depth}
       t={t}
       isTouch={isTouch}
       openDiff={openDiff}
@@ -308,8 +313,8 @@ export default function ScmPanel({ workspace, fileBus, onOpenFile, tagDiffWithRe
 
   const renderSection = (id, label, list, isUntracked) => {
     const expanded = expandedSections.has(id);
-    const visible = list.slice(0, visibleCounts[id] ?? SCM_RENDER_CHUNK);
-    const remaining = list.length - visible.length;
+    const limit = visibleCounts[id] ?? SCM_RENDER_CHUNK;
+    const remaining = list.length - limit;
     return (
       <div className="border-t border-border">
         <button
@@ -323,7 +328,11 @@ export default function ScmPanel({ workspace, fileBus, onOpenFile, tagDiffWithRe
         </button>
         {expanded && (
           <>
-            {visible.map((f) => renderFileRow(f, isUntracked))}
+            {groupByDirectory
+              ? <GitChangesTree compact files={list} limit={limit} workspace={workspace} fileBus={fileBus}
+                  renderFile={(file, depth) => renderFileRow(file, isUntracked, depth)}
+                  onDone={reload} onError={(text) => setResult({ ok: false, text })} />
+              : list.slice(0, limit).map((f) => renderFileRow(f, isUntracked))}
             {remaining > 0 && (
               <button
                 type="button"
@@ -469,7 +478,10 @@ export default function ScmPanel({ workspace, fileBus, onOpenFile, tagDiffWithRe
           items={[
             { key: "push", label: t("git.push"), icon: ArrowUp, onClick: handlePush },
             { key: "pull", label: t("git.pull"), icon: ArrowDown, onClick: handlePull },
-            { key: "stageAll", label: t("git.stageAll"), icon: Plus, disabled: !files.length, onClick: stageAll }
+            { key: "stageAll", label: t("git.stageAll"), icon: Plus, disabled: !files.length, onClick: stageAll },
+            { key: "groupByDirectory", label: t("git.groupByDirectory"),
+              icon: groupByDirectory ? Check : undefined, separated: true, pressed: groupByDirectory,
+              onClick: () => { vibrate(); setGroupByDirectory((current) => !current); } }
           ]}
           onClose={() => setMoreMenu(null)}
         />
